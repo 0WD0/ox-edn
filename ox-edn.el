@@ -127,22 +127,31 @@ Only used when cycle detection is needed (e.g. :parent links).")
 (defun ox-edn--get-properties (node)
   "Extract all non-skipped properties from NODE.
 Return a plist suitable for EDN export."
-  (let ((props nil)
-        (type (org-element-type node)))
+  (let* ((props nil)
+         (type (org-element-type node))
+         ;; Properties listed in :secondary contain AST sub-nodes
+         ;; that are already rendered via the content tree.
+         ;; We skip them to avoid infinite recursion.
+         (secondary-props (org-element-property :secondary node)))
     (when (and type (not (eq type 'plain-text)))
       (org-element--properties-mapc
        (lambda (prop value _node)
          (unless (or (memq prop ox-edn-skip-properties)
-                     ;; Skip secondary property: its value lists which
-                     ;; properties contain sub-nodes; we handle those
-                     ;; during content traversal.
-                     (eq prop :secondary))
-           (let ((resolved
-                  (condition-case nil
-                      (org-element-property prop node)
-                    (error nil))))
-             (when resolved
-               (push (cons prop resolved) props)))))
+                     (eq prop :secondary)
+                     (memq prop secondary-props))
+           ;; Only export scalar values, not AST nodes.
+           (unless (and (listp value)
+                        (not (stringp (car value)))
+                        (consp (car value)))
+             (let ((resolved
+                    (condition-case nil
+                        (org-element-property prop node)
+                      (error nil))))
+               (when (and resolved
+                          ;; Skip AST nodes masquerading as property values
+                          (not (and (consp resolved)
+                                    (symbolp (car resolved)))))
+                 (push (cons prop resolved) props))))))
        node nil 'no-standard))
     (nreverse props)))
 
@@ -164,8 +173,12 @@ Returns a string suitable for embedding in EDN."
    ((symbolp value)
     ;; Symbols starting with : are handled by keywordp above.
     (symbol-name value))
-   ((listp value)
-    (ox-edn--list-or-vector-to-edn value))
+   ((consp value)
+    ;; If car is a symbol that looks like an org-element type,
+    ;; it's an AST node accidentally leaked – skip it.
+    (if (symbolp (car value))
+        "nil"
+      (ox-edn--list-or-vector-to-edn value)))
    ((vectorp value)
     (format "[%s]"
             (string-join

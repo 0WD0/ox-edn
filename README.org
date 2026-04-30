@@ -1,0 +1,112 @@
+# ox-edn: Org AST → EDN exporter
+
+Emacs 端：将 org-mode buffer 的完整 AST 导出为 EDN，供 ClojureScript 消费。
+
+```
+. org 源文件
+  │  org-element-parse-buffer
+  ▼
+. org-element AST (完整语法树)
+  │  ox-edn-export-file
+  ▼
+. EDN 文件 (纯数据)
+  │  ClojureScript 读取
+  ▼
+. 前端渲染 (Reagent/Hiccup/...)
+```
+
+## 安装
+
+```elisp
+(add-to-list 'load-path "/home/_WD_/Dev/ox-edn")
+(require 'ox-edn)
+```
+
+## 使用
+
+```elisp
+;; 导出单个文件
+M-x ox-edn-export-buffer
+
+;; 导出当前 subtree
+M-x ox-edn-export-subtree
+
+;; 批量导出整个 org-roam 目录
+M-x ox-edn-export-roam-directory
+```
+
+或命令行：
+
+```bash
+emacs --batch -Q \
+  --eval "(add-to-list 'load-path \"...\")" \
+  --eval "(require 'ox-edn)" \
+  --eval "(ox-edn-export-file \"input.org\" \"output.edn\")"
+```
+
+## EDN 数据结构
+
+```clojure
+{:type :org-data
+ :properties {:path "..."
+              :ID "uuid"
+              :ROAM_REFS "..."}
+ :contents
+ [{:type :headline
+   :properties {:raw-value "标题"
+                :level 1
+                :todo-keyword nil
+                :tags ("org" "emacs")
+                :ID "uuid"
+                :archivedp false}
+   :contents
+   [{:type :section
+     :contents
+     [{:type :paragraph
+       :contents
+       ["一段文字 "
+        {:type :link
+         :properties {:type "id"
+                      :path "other-uuid"
+                      :raw-link "id:other-uuid"}}
+        " 更多文字"]}]}]}]}
+```
+
+## 保留的 Org 语义
+
+- ✅ 所有 heading 层级和属性（:ID:, :ROAM_REFS:, tags, TODO 状态等）
+- ✅ org-roam ID 链接 → `:type "id" :path "uuid"`
+- ✅ 外部链接 → `:type "https" :path "url"`
+- ✅ fuzzy 链接 → `:type "fuzzy" :path "..."`
+- ✅ 文本标记：bold, italic, underline, verbatim, code, strike-through
+- ✅ 代码块 `#+begin_src` → `:type :src-block` + `:language` + `:value`
+- ✅ 表格 → `:type :table` / `:table-row` / `:table-cell`
+- ✅ 列表（有序/无序）→ `:type :plain-list` / `:item`
+- ✅ 属性抽屉 → `:type :property-drawer` / `:node-property`
+- ✅ 时间戳 → `:type :timestamp`
+- ✅ 脚注 → `:type :footnote-reference`
+- ✅ LaTeX → `:type :latex-fragment`
+
+## 跳过的属性（内部/不可序列化）
+
+`:parent` `:structure` `:buffer` `:standard-properties` `:secondary`
+`:cached` `:mode` `:granularity` `:robust-begin` `:robust-end`
+`:true-level` `:deferred`
+
+## 参考
+
+- org-element API: `/home/_WD_/.config/emacs/.local/straight/repos/org/lisp/org-element-ast.el`
+- Logseq 的 org 解析: `/home/_WD_/Dev/logseq/deps/graph-parser/`
+  - `mldoc.cljc` - 包装 JS mldoc 解析器
+  - `extract.cljc` - 从 AST 提取 block/page
+  - `property.cljs` - org-mode 属性处理
+  - `block.cljs` - block 数据模型
+
+Logseq 的架构对比：
+
+```
+Logseq:      org file → mldoc(JS) → JSON → CLJS 包装 → 前端
+ox-edn:      org file → org-element(Emacs) → EDN → CLJS 前端
+```
+
+我们的优势：Emacs 是 org-mode 的参考实现，`org-element` 覆盖 100% 语法。
