@@ -1,18 +1,18 @@
 # ox-edn: Org AST → EDN exporter
 
-Emacs 端：将 org-mode buffer 的完整 AST 导出为 EDN，供 ClojureScript 消费。
+Emacs 端：将 org-mode buffer 的完整 `org-element` AST 导出为 EDN，供 ClojureScript 消费。
 
 ```
-. org 源文件
+.org 源文件
   │  org-element-parse-buffer
   ▼
-. org-element AST (完整语法树)
+org-element AST
   │  ox-edn-export-file
   ▼
-. EDN 文件 (纯数据)
-  │  ClojureScript 读取
+.edn 纯数据
+  │  cljs.reader/read-string
   ▼
-. 前端渲染 (Reagent/Hiccup/...)
+ClojureScript 渲染 / 索引 / 查询
 ```
 
 ## 安装
@@ -25,21 +25,25 @@ Emacs 端：将 org-mode buffer 的完整 AST 导出为 EDN，供 ClojureScript 
 ## 使用
 
 ```elisp
-;; 导出单个文件
+;; 导出当前 buffer
 M-x ox-edn-export-buffer
+
+;; 导出当前 region
+M-x ox-edn-export-region
 
 ;; 导出当前 subtree
 M-x ox-edn-export-subtree
 
-;; 批量导出整个 org-roam 目录
+;; 批量导出 org-roam 目录
 M-x ox-edn-export-roam-directory
 ```
 
-或命令行：
+命令行：
 
 ```bash
 emacs --batch -Q \
-  --eval "(add-to-list 'load-path \"...\")" \
+  --eval "(add-to-list 'load-path \"/path/to/org/lisp\")" \
+  --eval "(add-to-list 'load-path \"/home/_WD_/Dev/ox-edn\")" \
   --eval "(require 'ox-edn)" \
   --eval "(ox-edn-export-file \"input.org\" \"output.edn\")"
 ```
@@ -48,17 +52,19 @@ emacs --batch -Q \
 
 ```clojure
 {:type :org-data
- :properties {:path "..."
+ :properties {:path "/path/to/file.org"
               :ID "uuid"
-              :ROAM_REFS "..."}
+              :ROAM_REFS "https://example.com"}
  :contents
  [{:type :headline
-   :properties {:raw-value "标题"
+   :properties {:raw-value "标题 <<target>>"
+                :title {:type :anonymous
+                        :contents ["标题 "
+                                   {:type :target
+                                    :properties {:value "target"}}]}
                 :level 1
-                :todo-keyword nil
-                :tags ("org" "emacs")
-                :ID "uuid"
-                :archivedp false}
+                :tags ["org" "emacs"]
+                :ID "uuid"}
    :contents
    [{:type :section
      :contents
@@ -74,24 +80,32 @@ emacs --batch -Q \
 
 ## 保留的 Org 语义
 
-- ✅ 所有 heading 层级和属性（:ID:, :ROAM_REFS:, tags, TODO 状态等）
-- ✅ org-roam ID 链接 → `:type "id" :path "uuid"`
-- ✅ 外部链接 → `:type "https" :path "url"`
-- ✅ fuzzy 链接 → `:type "fuzzy" :path "..."`
-- ✅ 文本标记：bold, italic, underline, verbatim, code, strike-through
-- ✅ 代码块 `#+begin_src` → `:type :src-block` + `:language` + `:value`
-- ✅ 表格 → `:type :table` / `:table-row` / `:table-cell`
-- ✅ 列表（有序/无序）→ `:type :plain-list` / `:item`
-- ✅ 属性抽屉 → `:type :property-drawer` / `:node-property`
-- ✅ 时间戳 → `:type :timestamp`
-- ✅ 脚注 → `:type :footnote-reference`
-- ✅ LaTeX → `:type :latex-fragment`
+- heading 层级、TODO、priority、tags、`:ID:`, `:ROAM_REFS:`, `:CUSTOM_ID:`
+- heading title 的 inline AST（包括 `<<target>>`, link, bold 等）
+- link 类型：id/file/https/fuzzy/attachment/info/elisp/shell/irc/man/docview/radio/custom
+- link `:search-option`：`::*heading`, `::#custom-id`, `::42`
+- target / radio-target：`<<target>>`, `<<<radio>>>`
+- source block、noweb 原文、babel call、dynamic block
+- table、`#+TBLFM:`、list、checkbox、statistics cookie
+- footnote、citation、macro、entity、latex-fragment
+- quote/verse/center/comment/export/fixed-width block
+- clock、planning、timestamp
+- affiliated keywords：`#+NAME`, `#+CAPTION`, `#+ATTR_HTML`, 等
 
-## 跳过的属性（内部/不可序列化）
+## 跳过的属性
+
+为避免环引用和不可序列化值，默认跳过：
 
 `:parent` `:structure` `:buffer` `:standard-properties` `:secondary`
 `:cached` `:mode` `:granularity` `:robust-begin` `:robust-end`
 `:true-level` `:deferred`
+
+可以通过 `M-x customize-group RET ox-edn RET` 调整。
+
+## 当前不处理
+
+- inlinetask：暂不支持（需要 org-inlinetask/exporter 层特殊处理）
+- diary sexp：需要 calendar/org-agenda 上下文，暂不作为重点
 
 ## 参考
 
@@ -102,11 +116,9 @@ emacs --batch -Q \
   - `property.cljs` - org-mode 属性处理
   - `block.cljs` - block 数据模型
 
-Logseq 的架构对比：
+架构对比：
 
 ```
-Logseq:      org file → mldoc(JS) → JSON → CLJS 包装 → 前端
-ox-edn:      org file → org-element(Emacs) → EDN → CLJS 前端
+Logseq: org file → mldoc(JS) → JSON → CLJS
+ox-edn: org file → org-element(Emacs) → EDN → CLJS
 ```
-
-我们的优势：Emacs 是 org-mode 的参考实现，`org-element` 覆盖 100% 语法。
