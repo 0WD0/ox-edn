@@ -132,14 +132,17 @@ Return a plist suitable for EDN export."
          ;; Properties listed in :secondary contain AST sub-nodes
          ;; that are already rendered via the content tree.
          ;; We skip them to avoid infinite recursion.
-         (secondary-props (org-element-property :secondary node)))
+         (secondary-props (org-element-property :secondary node))
+         ;; :title contains inline AST (targets, links, bold etc.) — render it.
+         (secondary-to-render '(:title)))
     (when (and type (not (eq type 'plain-text)))
       (org-element--properties-mapc
        (lambda (prop value _node)
          (unless (or (memq prop ox-edn-skip-properties)
                      (eq prop :secondary)
-                     (memq prop secondary-props))
-           ;; Only export scalar values, not AST nodes.
+                     (and (memq prop secondary-props)
+                          (not (memq prop secondary-to-render))))
+           ;; Only export scalar values, not raw AST nodes.
            (unless (and (listp value)
                         (not (stringp (car value)))
                         (consp (car value)))
@@ -174,11 +177,24 @@ Returns a string suitable for embedding in EDN."
     ;; Symbols starting with : are handled by keywordp above.
     (symbol-name value))
    ((consp value)
-    ;; If car is a symbol that looks like an org-element type,
-    ;; it's an AST node accidentally leaked – skip it.
-    (if (symbolp (car value))
-        "nil"
-      (ox-edn--list-or-vector-to-edn value)))
+    ;; If this looks like an org-element node (car is a known type symbol),
+    ;; serialize it as an AST node rather than a plain list.
+    (if (and (symbolp (car value))
+             (org-element-type value))
+        (ox-edn--node-to-edn value 0)
+      ;; Otherwise, treat as a plain list.
+      ;; But if any element is an org-element node, handle it properly.
+      (if (proper-list-p value)
+          (format "[%s]"
+                  (string-join
+                   (mapcar (lambda (v)
+                             (if (and (consp v) (symbolp (car v))
+                                      (org-element-type v))
+                                 (ox-edn--node-to-edn v 0)
+                               (ox-edn--property-value-to-edn v)))
+                           value)
+                   " "))
+        (ox-edn--edn-str (prin1-to-string value)))))
    ((vectorp value)
     (format "[%s]"
             (string-join
