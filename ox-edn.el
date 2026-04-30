@@ -273,7 +273,7 @@ Returns nil if no contents."
 
 (defun ox-edn--properties-alist-to-edn (props indent-level)
   "Convert property alist PROPS to inline EDN map entries."
-  (let ((inner-indent (if ox-edn-pretty-print
+  (let* ((inner-indent (if ox-edn-pretty-print
                            (make-string (* 2 (1+ indent-level)) ?\s)
                          ""))
         (sep (if ox-edn-pretty-print
@@ -301,29 +301,24 @@ named *ox-edn-output*."
   (interactive
    (list (read-file-name "Export to EDN file: " nil nil nil
                          (concat (file-name-base (buffer-file-name)) ".edn"))))
-  (let ((tree (org-element-parse-buffer))
-        (edn-str nil))
-    ;; Convert AST to EDN
-    (setq edn-str
+  (let* ((tree (org-element-parse-buffer))
+         (all-types (append org-element-all-elements
+                            org-element-all-objects
+                            '(org-data)))
+         (node-count (length (org-element-map tree all-types #'identity)))
+         (edn-str
           (concat
            ";; Org AST → EDN\n"
            ";; Source: " (or (buffer-file-name) (buffer-name)) "\n"
            ";; Generated: " (format-time-string "%Y-%m-%d %H:%M:%S") "\n"
-           ";; Nodes: " (number-to-string
-                        (length (org-element-map tree (org-element-all-types)
-                                  #'identity)))
-           "\n\n"
+           ";; Nodes: " (number-to-string node-count) "\n\n"
            (ox-edn--node-to-edn tree 0)
-           "\n"))
-    ;; Output
+           "\n")))
     (if file
         (progn
           (with-temp-file file
             (insert edn-str))
-          (message "Exported %d nodes to %s"
-                   (length (org-element-map tree (org-element-all-types)
-                             #'identity))
-                   file))
+          (message "Exported %d nodes to %s" node-count file))
       (with-current-buffer (get-buffer-create "*ox-edn-output*")
         (erase-buffer)
         (insert edn-str)
