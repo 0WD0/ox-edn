@@ -1,8 +1,9 @@
-# ox-edn: Org AST → EDN exporter
+#+TITLE: ox-edn: Org AST → EDN exporter
+#+AUTHOR: ox-edn
 
-Emacs 端：将 org-mode buffer 的完整 `org-element` AST 导出为 EDN，供 ClojureScript 消费。
+Emacs 端：将 org-mode buffer 的完整 =org-element= AST 导出为 EDN，供 ClojureScript 消费。
 
-```
+#+BEGIN_EXAMPLE
 .org 源文件
   │  org-element-parse-buffer
   ▼
@@ -13,18 +14,18 @@ org-element AST
   │  cljs.reader/read-string
   ▼
 ClojureScript 渲染 / 索引 / 查询
-```
+#+END_EXAMPLE
 
-## 安装
+* 安装
 
-```elisp
+#+BEGIN_SRC elisp
 (add-to-list 'load-path "/home/_WD_/Dev/ox-edn")
 (require 'ox-edn)
-```
+#+END_SRC
 
-## 使用
+* 使用
 
-```elisp
+#+BEGIN_SRC elisp
 ;; 导出当前 buffer
 M-x ox-edn-export-buffer
 
@@ -36,18 +37,18 @@ M-x ox-edn-export-subtree
 
 ;; 批量导出 org-roam 目录
 M-x ox-edn-export-roam-directory
-```
+#+END_SRC
 
 测试：
 
-```bash
+#+BEGIN_SRC bash
 make test
 make byte-compile
-```
+#+END_SRC
 
 生成静态站：
 
-```bash
+#+BEGIN_SRC bash
 # org-roam/*.org -> build/edn/*.edn -> build/site/**/*.html
 make build-site
 
@@ -56,27 +57,27 @@ make site
 
 # 本地预览：http://localhost:8080
 make serve
-```
+#+END_SRC
 
 可覆盖路径：
 
-```bash
+#+BEGIN_SRC bash
 make build-site ROAM_DIR=/path/to/roam EDN_DIR=build/edn SITE_DIR=build/site URL_PREFIX=/notes/
-```
+#+END_SRC
 
 命令行：
 
-```bash
+#+BEGIN_SRC bash
 emacs --batch -Q \
   --eval "(add-to-list 'load-path \"/path/to/org/lisp\")" \
   --eval "(add-to-list 'load-path \"/home/_WD_/Dev/ox-edn\")" \
   --eval "(require 'ox-edn)" \
   --eval "(ox-edn-export-file \"input.org\" \"output.edn\")"
-```
+#+END_SRC
 
-## EDN 数据结构
+* EDN 数据结构
 
-```clojure
+#+BEGIN_SRC clojure
 {:type :org-data
  :properties {:path "/path/to/file.org"
               :ID "uuid"
@@ -102,16 +103,17 @@ emacs --batch -Q \
                       :path "other-uuid"
                       :raw-link "id:other-uuid"}}
         " 更多文字"]}]}]}]}
-```
+#+END_SRC
 
-## 保留的 Org 语义
+* 保留的 Org 语义
 
-- heading 层级、TODO、priority、tags、`:ID:`, `:ROAM_REFS:`, `:CUSTOM_ID:`
-- heading title 的 inline AST（包括 `<<target>>`, link, bold 等）
+- heading 层级、TODO、priority、tags、=ID=、=ROAM_REFS=、=CUSTOM_ID=
+- heading title 的 inline AST（包括 =<<target>>=、link、bold 等）
 - link 类型：id/file/https/fuzzy/attachment/info/elisp/shell/irc/man/docview/radio/custom
-- link `:search-option`：`::*heading`, `::#custom-id`, `::42`
-- **link `:resolved`**：fuzzy / custom-id / id / radio 链接自动解析到目标节点
-  ```clojure
+- link =:search-option=：=::*heading=、=::#custom-id=、=::42=
+- *link =:resolved=*：fuzzy / custom-id / id / radio 链接自动解析到目标节点
+
+  #+BEGIN_SRC clojure
   {:type :link
    :properties {:type "fuzzy"
                 :path "Target heading"
@@ -119,38 +121,39 @@ emacs --batch -Q \
                            :resolved-value "Target heading"
                            :resolved-id "uuid"
                            :resolved-custom-id "my-custom-id"}}}
-  ```
-- target / radio-target：`<<target>>`, `<<<radio>>>`
-- source block、noweb 原文、babel call、dynamic block
-- table、`#+TBLFM:`、list、checkbox、statistics cookie
+  #+END_SRC
+
+- target / radio-target：=<<target>>=、=<<<radio>>>=
+- source block、noweb 原文、bable call、dynamic block
+- table、=#+TBLFM:=、list、checkbox、statistics cookie
 - footnote、citation、macro、entity、latex-fragment
 - quote/verse/center/comment/export/fixed-width block
 - clock、planning、timestamp
-- affiliated keywords：`#+NAME`, `#+CAPTION`, `#+ATTR_HTML`, 等
+- affiliated keywords：=#+NAME=、=#+CAPTION=、=#+ATTR_HTML=、等
 
-## 静态站构建
+* 静态站构建
 
-`src/ox_edn/static.clj` 提供 Babashka/CLJ 构建器：
+=src/ox_edn/static.clj= 提供 Babashka/CLJ 构建器：
 
-```bash
+#+BEGIN_SRC bash
 bb -cp src -m ox-edn.static \
   --edn-dir build/edn \
   --output-dir build/site \
   --url-prefix /notes/
-```
+#+END_SRC
 
 输出：
 
-- `build/site/index.html`：页面列表首页
-- `build/site/notes/<slug>/index.html`：每篇 note 的 HTML 页面
-- `build/site/index.edn`：不含完整 AST 的公开索引
-- `build/site/assets/site.css`：最小样式
+- =build/site/index.html=：页面列表首页
+- =build/site/notes/<slug>/index.html=：每篇 note 的 HTML 页面
+- =build/site/index.edn=：不含完整 AST 的公开索引
+- =build/site/assets/site.css=：最小样式
 
-## ClojureScript 索引与渲染
+* ClojureScript 索引与渲染
 
-`src/ox_edn/index.cljc` 可以从一批 EDN AST 构建导航索引：
+=src/ox_edn/index.cljc= 可以从一批 EDN AST 构建导航索引：
 
-```clojure
+#+BEGIN_SRC clojure
 (require '[ox-edn.index :as index])
 
 (def idx (index/build-index asts))
@@ -158,78 +161,80 @@ bb -cp src -m ox-edn.static \
 (get-in idx [:ids "uuid"])
 (get-in idx [:custom-ids "custom-id"])
 (index/backlinks-for idx "uuid")
-```
+#+END_SRC
 
 索引内容包括：
 
-- `:ids`：`:ID:` / org-roam node id → page/headline entry
-- `:custom-ids`：`:CUSTOM_ID:` → headline entry
-- `:titles`：heading title → entries，用于 fuzzy fallback
-- `:targets`：`<<target>>` / `<<<radio>>>` → entries
-- `:links`：所有 link occurrence
-- `:backlinks`：按 target-key 聚合的反向链接
+- =:ids=：=ID= / org-roam node id → page/headline entry
+- =:custom-ids=：=CUSTOM_ID= → headline entry
+- =:titles=：heading title → entries，用于 fuzzy fallback
+- =:targets=：=<<target>>= / =<<<radio>>>= → entries
+- =:links=：所有 link occurrence
+- =:backlinks=：按 target-key 聚合的反向链接
 
 CLJ/BB 下可以直接读 EDN 文件：
 
-```clojure
+#+BEGIN_SRC clojure
 (index/index-edn-files ["public/edn/a.edn" "public/edn/b.edn"])
-```
+#+END_SRC
 
-`src/ox_edn/render.cljc` 提供最小 Hiccup renderer：
+=src/ox_edn/render.cljc= 提供最小 Hiccup renderer：
 
-```clojure
+#+BEGIN_SRC clojure
 (require '[cljs.reader :as reader]
          '[ox-edn.render :as render])
 
 (def ast (reader/read-string edn-string))
 (render/render-document ast)
-```
+#+END_SRC
 
-默认会把 `:resolved` 链接转成 fragment href，例如 `#uuid`。实际站点建议直接使用索引 resolver：
+默认会把 =:resolved= 链接转成 fragment href，例如 =#uuid=。实际站点建议直接使用索引 resolver：
 
-```clojure
+#+BEGIN_SRC clojure
 (render/render-document
  {:resolve-link (index/link-resolver idx)}
  ast)
-```
+#+END_SRC
 
 也可以注入自己的 org-roam URL 规则：
 
-```clojure
+#+BEGIN_SRC clojure
 (render/render-document
  {:resolve-link (fn [{:keys [type path resolved]}]
                   (when-let [id (:resolved-id resolved)]
                     (str "/notes/" id)))}
  ast)
-```
+#+END_SRC
 
-## 跳过的属性
+* 跳过的属性
 
 为避免环引用和不可序列化值，默认跳过：
 
-`:parent` `:structure` `:buffer` `:standard-properties` `:secondary`
-`:cached` `:mode` `:granularity` `:robust-begin` `:robust-end`
-`:true-level` `:deferred`
+#+BEGIN_EXAMPLE
+:parent :structure :buffer :standard-properties :secondary
+:cached :mode :granularity :robust-begin :robust-end
+:true-level :deferred
+#+END_EXAMPLE
 
-可以通过 `M-x customize-group RET ox-edn RET` 调整。
+可以通过 =M-x customize-group RET ox-edn RET= 调整。
 
-## 当前不处理
+* 当前不处理
 
 - inlinetask：暂不支持（需要 org-inlinetask/exporter 层特殊处理）
 - diary sexp：需要 calendar/org-agenda 上下文，暂不作为重点
 
-## 参考
+* 参考
 
-- org-element API: `/home/_WD_/.config/emacs/.local/straight/repos/org/lisp/org-element-ast.el`
-- Logseq 的 org 解析: `/home/_WD_/Dev/logseq/deps/graph-parser/`
-  - `mldoc.cljc` - 包装 JS mldoc 解析器
-  - `extract.cljc` - 从 AST 提取 block/page
-  - `property.cljs` - org-mode 属性处理
-  - `block.cljs` - block 数据模型
+- org-element API: =/home/_WD_/.config/emacs/.local/straight/repos/org/lisp/org-element-ast.el=
+- Logseq 的 org 解析: =/home/_WD_/Dev/logseq/deps/graph-parser/=
+  - =mldoc.cljc= - 包装 JS mldoc 解析器
+  - =extract.cljc= - 从 AST 提取 block/page
+  - =property.cljs= - org-mode 属性处理
+  - =block.cljs= - block 数据模型
 
 架构对比：
 
-```
+#+BEGIN_EXAMPLE
 Logseq: org file → mldoc(JS) → JSON → CLJS
 ox-edn: org file → org-element(Emacs) → EDN → CLJS
-```
+#+END_EXAMPLE
