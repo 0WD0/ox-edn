@@ -45,6 +45,25 @@ make test
 make byte-compile
 ```
 
+生成静态站：
+
+```bash
+# org-roam/*.org -> build/edn/*.edn -> build/site/**/*.html
+make build-site
+
+# 只从已有 EDN 重新生成 HTML
+make site
+
+# 本地预览：http://localhost:8080
+make serve
+```
+
+可覆盖路径：
+
+```bash
+make build-site ROAM_DIR=/path/to/roam EDN_DIR=build/edn SITE_DIR=build/site URL_PREFIX=/notes/
+```
+
 命令行：
 
 ```bash
@@ -108,6 +127,24 @@ emacs --batch -Q \
 - quote/verse/center/comment/export/fixed-width block
 - clock、planning、timestamp
 - affiliated keywords：`#+NAME`, `#+CAPTION`, `#+ATTR_HTML`, 等
+
+## 静态站构建
+
+`src/ox_edn/static.clj` 提供 Babashka/CLJ 构建器：
+
+```bash
+bb -cp src -m ox-edn.static \
+  --edn-dir build/edn \
+  --output-dir build/site \
+  --url-prefix /notes/
+```
+
+输出：
+
+- `build/site/index.html`：页面列表首页
+- `build/site/notes/<slug>/index.html`：每篇 note 的 HTML 页面
+- `build/site/index.edn`：不含完整 AST 的公开索引
+- `build/site/assets/site.css`：最小样式
 
 ## ClojureScript 索引与渲染
 

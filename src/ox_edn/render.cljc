@@ -13,6 +13,12 @@
 
 (declare render-node render-inline render-block)
 
+(def inline-types
+  #{:anonymous :bold :italic :underline :strike-through :code :verbatim
+    :subscript :superscript :link :target :radio-target :entity
+    :latex-fragment :export-snippet :macro :line-break :statistics-cookie
+    :citation :citation-reference})
+
 (defn- children [node]
   (:contents node))
 
@@ -128,7 +134,7 @@
       :statistics-cookie [(or (-> node props :value) "")]
       :citation [(hiccup :span.citation (render-children opts node))]
       :citation-reference [(or (-> node props :key) "")]
-      (render-block opts node))))
+      (render-children opts node))))
 
 (defn render-block
   "Render a block-level ox-edn NODE to a sequence of Hiccup values."
@@ -171,7 +177,9 @@
       :footnote-definition [(hiccup :aside.footnote (render-children opts node))]
       :footnote-reference [[:sup.footnote-ref (or (-> node props :label) "*")]]
       :timestamp [[:time (or (-> node props :raw-value) (-> node props :value) "")]]
-      (render-inline opts node))))
+      (if (contains? inline-types (node-type node))
+        (render-inline opts node)
+        (render-children opts node)))))
 
 (defn render-node
   "Render NODE to a sequence of Hiccup/text values."
