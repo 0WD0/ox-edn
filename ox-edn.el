@@ -77,6 +77,14 @@ item `:tag', and citation prefix/suffix values."
   :type 'boolean
   :group 'ox-edn)
 
+(defcustom ox-edn-resolve-links t
+  "When non-nil, resolve fuzzy, custom-id, and radio links.
+Adds a `:resolved' property to link nodes with the resolved target
+type, value, ID, and custom-id.  Requires `ox' (Org export
+framework)."
+  :type 'boolean
+  :group 'ox-edn)
+
 (defcustom ox-edn-generated-header t
   "When non-nil, add EDN comments describing source and generation time."
   :type 'boolean
@@ -89,6 +97,10 @@ item `:tag', and citation prefix/suffix values."
 (defconst ox-edn--node-types
   (append org-element-all-elements org-element-all-objects '(org-data))
   "All Org node types that ox-edn treats as structured AST nodes.")
+
+(defvar ox-edn--resolve-info nil
+  "Dynamic variable holding the `info' plist for link resolution.
+Bound around EDN generation when `ox-edn-resolve-links' is non-nil.")
 
 
 ;;; EDN primitives
@@ -133,9 +145,23 @@ Text properties are stripped."
 (defun ox-edn--org-node-p (value)
   "Return non-nil when VALUE is an Org AST node list.
 Strings are also Org nodes, but this predicate is intended for lists."
-  (let ((type (org-element-type value t)))
-    (or (eq type 'anonymous)
-        (memq type ox-edn--node-types))))
+  (when (consp value)
+    (let ((car (car value)))
+      (cond
+       ;; Typed node: (SYMBOL PROPERTIES . CONTENTS)
+       ((and (symbolp car)
+             (or (eq car 'org-data)
+                 (memq car ox-edn--node-types)))
+        t)
+       ;; Anonymous node (secondary string): first element is plain
+       ;; text or a typed object node.
+       ((or (stringp car)
+            (and (consp car)
+                 (symbolp (car car))
+                 (or (eq (car car) 'org-data)
+                     (memq (car car) ox-edn--node-types))))
+        t)
+       (t nil)))))
 
 
 ;;; Property extraction
@@ -156,6 +182,50 @@ Strings are also Org nodes, but this predicate is intended for lists."
       (org-element-property prop node nil 'force)
     (error nil)))
 
+(defun ox-edn--resolve-link-target (link)
+  "Resolve LINK to its target using Org export resolution.
+Return an alist of (:resolved-type . TYPE) (:resolved-value . VAL)
+etc., or nil if resolution fails or is unavailable."
+  (when (and ox-edn--resolve-info
+             (fboundp 'org-export-resolve-link))
+    (condition-case nil
+        (let* ((link-type (org-element-property :type link))
+               (resolved
+                (pcase link-type
+                  ((or "custom-id" "id")
+                   (condition-case nil
+                       (when (fboundp 'org-export-resolve-id-link)
+                         (org-export-resolve-id-link link ox-edn--resolve-info))
+                     (org-link-broken nil)))
+                  ("fuzzy"
+                   (or (condition-case nil
+                           (when (fboundp 'org-export-resolve-fuzzy-link)
+                             (org-export-resolve-fuzzy-link link ox-edn--resolve-info))
+                         (org-link-broken nil))
+                       (condition-case nil
+                           (when (fboundp 'org-export-resolve-radio-link)
+                             (org-export-resolve-radio-link link ox-edn--resolve-info))
+                         (error nil))))
+                  (_ nil)))
+               (target-type (and resolved
+                                 (intern (format ":%s" (org-element-type resolved)))))
+               (target-value (and resolved
+                                  (or (org-element-property :value resolved)
+                                      (org-element-property :raw-value resolved))))
+               (target-id (and resolved (org-element-property :ID resolved)))
+               (target-custom-id (and resolved (org-element-property :CUSTOM_ID resolved))))
+          (when target-type
+            (delq nil
+                  (list (cons :resolved-type target-type)
+                        (when target-value
+                          (cons :resolved-value target-value))
+                        (when target-id
+                          (cons :resolved-id target-id))
+                        (when target-custom-id
+                          (cons :resolved-custom-id target-custom-id))))))
+      (org-link-broken nil)
+      (error nil))))
+
 (defun ox-edn--get-properties (node)
   "Extract serializable properties from NODE.
 Return an alist of (PROPERTY . VALUE) pairs."
@@ -173,11 +243,25 @@ Return an alist of (PROPERTY . VALUE) pairs."
              ;; org-element generally means "not present".
              (when value
                (push (cons prop value) props)))))
-       node 'force))
+       node 'force)
+      ;; Resolve fuzzy/custom-id/radio links.
+      (when (and ox-edn-resolve-links
+                 (org-element-type-p node 'link))
+        (let ((resolved (ox-edn--resolve-link-target node)))
+          (when resolved
+            (push (cons :resolved resolved) props)))))
     (nreverse props)))
 
 
 ;;; EDN rendering
+
+(defun ox-edn--alist-p (value)
+  "Return non-nil if VALUE is a property alist (list of keyword conses)."
+  (and (proper-list-p value)
+       (cl-every (lambda (x)
+                   (and (consp x)
+                        (or (keywordp (car x)) (symbolp (car x)))))
+                 value)))
 
 (defun ox-edn--value-to-edn (value indent)
   "Convert VALUE to EDN at INDENT level."
@@ -193,6 +277,8 @@ Return an alist of (PROPERTY . VALUE) pairs."
     (ox-edn--seq-to-edn (append value nil) indent))
    ((ox-edn--org-node-p value)
     (ox-edn--node-to-edn value indent))
+   ((ox-edn--alist-p value)
+    (ox-edn--properties-to-edn value indent))
    ((proper-list-p value)
     (ox-edn--seq-to-edn value indent))
    ((consp value)
@@ -309,14 +395,21 @@ INDENT-LEVEL is used only for pretty printing."
 
 (defun ox-edn--document-to-edn (tree source)
   "Render TREE to EDN, recording SOURCE in the generated header."
-  (concat
-   (when ox-edn-generated-header
-     (concat ";; Org AST → EDN\n"
-             ";; Source: " (or source "<buffer>") "\n"
-             ";; Generated: " (format-time-string "%Y-%m-%d %H:%M:%S") "\n"
-             ";; Nodes: " (number-to-string (ox-edn--node-count tree)) "\n\n"))
-   (ox-edn--node-to-edn tree 0)
-   "\n"))
+  (let ((ox-edn--resolve-info
+         (when ox-edn-resolve-links
+           ;; Ensure ox functions are available for link resolution.
+           (unless (fboundp 'org-export-resolve-fuzzy-link)
+             (require 'ox nil t))
+           (when (fboundp 'org-export-resolve-fuzzy-link)
+             (list :parse-tree tree)))))
+    (concat
+     (when ox-edn-generated-header
+       (concat ";; Org AST → EDN\n"
+               ";; Source: " (or source "<buffer>") "\n"
+               ";; Generated: " (format-time-string "%Y-%m-%d %H:%M:%S") "\n"
+               ";; Nodes: " (number-to-string (ox-edn--node-count tree)) "\n\n"))
+     (ox-edn--node-to-edn tree 0)
+     "\n")))
 
 (defun ox-edn--write-edn (tree source file)
   "Write TREE rendered as EDN to FILE."

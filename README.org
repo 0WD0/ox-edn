@@ -84,6 +84,16 @@ emacs --batch -Q \
 - heading title 的 inline AST（包括 `<<target>>`, link, bold 等）
 - link 类型：id/file/https/fuzzy/attachment/info/elisp/shell/irc/man/docview/radio/custom
 - link `:search-option`：`::*heading`, `::#custom-id`, `::42`
+- **link `:resolved`**：fuzzy / custom-id / id / radio 链接自动解析到目标节点
+  ```clojure
+  {:type :link
+   :properties {:type "fuzzy"
+                :path "Target heading"
+                :resolved {:resolved-type :headline
+                           :resolved-value "Target heading"
+                           :resolved-id "uuid"
+                           :resolved-custom-id "my-custom-id"}}}
+  ```
 - target / radio-target：`<<target>>`, `<<<radio>>>`
 - source block、noweb 原文、babel call、dynamic block
 - table、`#+TBLFM:`、list、checkbox、statistics cookie
