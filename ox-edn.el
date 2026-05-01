@@ -206,6 +206,11 @@ etc., or nil if resolution fails or is unavailable."
                            (when (fboundp 'org-export-resolve-radio-link)
                              (org-export-resolve-radio-link link ox-edn--resolve-info))
                          (error nil))))
+                  ("radio"
+                   (condition-case nil
+                       (when (fboundp 'org-export-resolve-radio-link)
+                         (org-export-resolve-radio-link link ox-edn--resolve-info))
+                     (error nil)))
                   (_ nil)))
                (target-type (and resolved
                                  (intern (format ":%s" (org-element-type resolved)))))

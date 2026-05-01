@@ -38,6 +38,13 @@ M-x ox-edn-export-subtree
 M-x ox-edn-export-roam-directory
 ```
 
+测试：
+
+```bash
+make test
+make byte-compile
+```
+
 命令行：
 
 ```bash
@@ -101,6 +108,63 @@ emacs --batch -Q \
 - quote/verse/center/comment/export/fixed-width block
 - clock、planning、timestamp
 - affiliated keywords：`#+NAME`, `#+CAPTION`, `#+ATTR_HTML`, 等
+
+## ClojureScript 索引与渲染
+
+`src/ox_edn/index.cljc` 可以从一批 EDN AST 构建导航索引：
+
+```clojure
+(require '[ox-edn.index :as index])
+
+(def idx (index/build-index asts))
+
+(get-in idx [:ids "uuid"])
+(get-in idx [:custom-ids "custom-id"])
+(index/backlinks-for idx "uuid")
+```
+
+索引内容包括：
+
+- `:ids`：`:ID:` / org-roam node id → page/headline entry
+- `:custom-ids`：`:CUSTOM_ID:` → headline entry
+- `:titles`：heading title → entries，用于 fuzzy fallback
+- `:targets`：`<<target>>` / `<<<radio>>>` → entries
+- `:links`：所有 link occurrence
+- `:backlinks`：按 target-key 聚合的反向链接
+
+CLJ/BB 下可以直接读 EDN 文件：
+
+```clojure
+(index/index-edn-files ["public/edn/a.edn" "public/edn/b.edn"])
+```
+
+`src/ox_edn/render.cljc` 提供最小 Hiccup renderer：
+
+```clojure
+(require '[cljs.reader :as reader]
+         '[ox-edn.render :as render])
+
+(def ast (reader/read-string edn-string))
+(render/render-document ast)
+```
+
+默认会把 `:resolved` 链接转成 fragment href，例如 `#uuid`。实际站点建议直接使用索引 resolver：
+
+```clojure
+(render/render-document
+ {:resolve-link (index/link-resolver idx)}
+ ast)
+```
+
+也可以注入自己的 org-roam URL 规则：
+
+```clojure
+(render/render-document
+ {:resolve-link (fn [{:keys [type path resolved]}]
+                  (when-let [id (:resolved-id resolved)]
+                    (str "/notes/" id)))}
+ ast)
+```
 
 ## 跳过的属性
 
