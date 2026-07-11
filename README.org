@@ -19,7 +19,7 @@ ClojureScript 渲染 / 索引 / 查询
 * 安装
 
 #+BEGIN_SRC elisp
-(add-to-list 'load-path "/home/_WD_/Dev/ox-edn")
+(add-to-list 'load-path "/home/_WD_/Projects/ox-edn")
 (require 'ox-edn)
 #+END_SRC
 
@@ -70,7 +70,7 @@ make build-site ROAM_DIR=/path/to/roam EDN_DIR=build/edn SITE_DIR=build/site URL
 #+BEGIN_SRC bash
 emacs --batch -Q \
   --eval "(add-to-list 'load-path \"/path/to/org/lisp\")" \
-  --eval "(add-to-list 'load-path \"/home/_WD_/Dev/ox-edn\")" \
+  --eval "(add-to-list 'load-path \"/home/_WD_/Projects/ox-edn\")" \
   --eval "(require 'ox-edn)" \
   --eval "(ox-edn-export-file \"input.org\" \"output.edn\")"
 #+END_SRC
@@ -226,7 +226,7 @@ CLJ/BB 下可以直接读 EDN 文件：
 * 参考
 
 - org-element API: =/home/_WD_/.config/emacs/.local/straight/repos/org/lisp/org-element-ast.el=
-- Logseq 的 org 解析: =/home/_WD_/Dev/logseq/deps/graph-parser/=
+- Logseq 的 org 解析: [[project:logseq/deps/graph-parser/]]
   - =mldoc.cljc= - 包装 JS mldoc 解析器
   - =extract.cljc= - 从 AST 提取 block/page
   - =property.cljs= - org-mode 属性处理
