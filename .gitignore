@@ -1,2 +1,17 @@
+# Build output
 build/
 *.elc
+
+# clojure-lsp / clj-kondo
+.clj-kondo/.cache/
+.clj-kondo/imports/
+.lsp/.cache/
+
+# Other local tooling
+.cpcache/
+.nrepl-port
+.portal/
+.calva/
+.clerk/
+.shadow-cljs/
+node_modules/
