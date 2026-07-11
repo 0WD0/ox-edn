@@ -23,7 +23,9 @@ docs-doctor:
 	  --eval "(require 'org)" \
 	  --eval "(princ (format \"emacs=%s org=%s\\n\" emacs-version (org-version)))"
 	@$(BB) --version
-	@echo "license-policy=BLOCKED_EXTERNAL (owner authorization required; LICENSE intentionally absent)"
+	@test -f LICENSE
+	@grep -q '^MIT License$$' LICENSE
+	@echo "license=MIT"
 
 test: test-elisp test-render test-repro
 

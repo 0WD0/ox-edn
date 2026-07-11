@@ -310,7 +310,6 @@ Logseq: org file → mldoc(JS) → JSON → CLJS
 ox-edn: org file → org-element(Emacs) → EDN → CLJS
 #+END_EXAMPLE
 
-* License 状态
+* License
 
-路线图目标是 =GPL-3.0-or-later=，但 repository owner 尚未授权法律文本。本 change
-刻意不新增 =LICENSE=；公开发布或 0.3 tag 仍是 external gate，本地实现与测试不受阻。
+ox-edn 以 [[file:LICENSE][MIT License]] 发布。

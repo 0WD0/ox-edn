@@ -46,8 +46,8 @@ the nearest =.jj= or =.git=.  The source must resolve inside that root.  Envelop
 output contains repo-relative POSIX paths and no generation time.  =ORG_LISP= is now
 optional; an empty value uses the Org bundled with the selected Emacs.
 
-* Release/legal gate
+* Release status
 
 The code reports version =0.3.0=, but no tag is created by this migration.  The planned
-=GPL-3.0-or-later= LICENSE still requires repository-owner authorization and is not
-added here.
+release is licensed under the MIT License; this migration does not create or move a
+release tag.
