@@ -1,0 +1,53 @@
+#+title: ADR-0001: Versioned deterministic EDN envelope
+#+date: 2026-07-11
+#+status: accepted
+
+* Context
+
+0.2 exports only a bare =:org-data= map and optionally prepends source path and
+generation-time comments.  A production compiler cannot determine the AST schema,
+producer versions, source integrity, or whether exporter errors were silently
+discarded.  Absolute source paths and timestamps also make build output dependent on
+the machine and invocation time.
+
+* Decision
+
+0.3 adds an explicit envelope v1 with exactly these ordered top-level keys:
+
+#+begin_src clojure
+{:ox-edn/schema-version 1
+ :ox-edn/exporter {...}
+ :ox-edn/source {...}
+ :ox-edn/document {...}
+ :ox-edn/diagnostics [...]}
+#+end_src
+
+The source path is repo-relative POSIX text, SHA-256 covers the exact UTF-8 bytes,
+and generator metadata records ox-edn, Emacs, Org, and property-policy versions.
+Semantic output has no timestamp.  Property maps, skipped properties, diagnostics,
+and top-level keys are emitted in stable order.
+
+=strict= is the production default.  Error diagnostics abort before atomic output
+replacement.  =warn= downgrades exporter errors and emits an incomplete envelope for
+local inspection only.  Unresolved single-document links remain warnings because
+the downstream multi-document compiler owns final resolution.
+
+* Compatibility
+
+The new entry points are =ox-edn-export-file-v1=,
+=ox-edn-export-string-v1=, =ox-edn-export-tree-v1=, and
+=ox-edn-batch-export-v1=.  Existing bare-AST entry points retain their 0.2 behavior.
+Clojure/ClojureScript helpers accept either shape, reject unsupported envelope
+versions, and unwrap v1 explicitly.
+
+Canonical producer/consumer fixture: =test/fixtures/consumer-envelope-v1.edn=.
+Machine-readable field contract: =schema/envelope-v1.edn=.
+
+* Consequences
+
+- Consumers must declare supported schema versions instead of guessing newer shapes.
+- A toolchain version change legitimately changes exporter metadata, while identical
+  input under the same toolchain remains byte-identical.
+- Changing skipped-property semantics requires a property-policy version bump and
+  coordinated schema/fixture/migration updates.
+- Audit timestamps belong in a separate build manifest, never the semantic envelope.

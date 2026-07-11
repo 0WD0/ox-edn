@@ -4,6 +4,7 @@
             [clojure.java.io :as io]
             [clojure.pprint :as pprint]
             [clojure.string :as str]
+            [ox-edn.envelope :as envelope]
             [ox-edn.html :as html]
             [ox-edn.index :as index]
             [ox-edn.render :as render]))
@@ -18,8 +19,9 @@
        (sort-by #(.getPath %))))
 
 (defn read-document [file]
-  {:source (.getPath file)
-   :ast (edn/read-string (slurp file))})
+  (let [value (edn/read-string (slurp file))]
+    {:source (or (envelope/source-path value) (.getPath file))
+     :ast value}))
 
 (defn ensure-dir! [path]
   (.mkdirs (io/file path)))

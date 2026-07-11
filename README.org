@@ -8,9 +8,9 @@ Emacs 端：将 org-mode buffer 的完整 =org-element= AST 导出为 EDN，供 
   │  org-element-parse-buffer
   ▼
 org-element AST
-  │  ox-edn-export-file
+  │  ox-edn-export-file-v1
   ▼
-.edn 纯数据
+versioned EDN envelope
   │  cljs.reader/read-string
   ▼
 ClojureScript 渲染 / 索引 / 查询
@@ -19,11 +19,34 @@ ClojureScript 渲染 / 索引 / 查询
 * 安装
 
 #+BEGIN_SRC elisp
-(add-to-list 'load-path "/home/_WD_/Projects/ox-edn")
+(add-to-list 'load-path "/path/to/ox-edn")
 (require 'ox-edn)
 #+END_SRC
 
 * 使用
+
+生产导出使用 envelope v1；默认 strict，并要求源文件位于显式或可发现的
+=.jj= / =.git= repository root 下：
+
+#+BEGIN_SRC elisp
+(ox-edn-export-file-v1
+ "/path/to/repo/docs/manual.org"
+ "/path/to/repo/build/manual.edn"
+ "/path/to/repo"
+ 'strict)
+#+END_SRC
+
+也可以通过 Make 调用：
+
+#+BEGIN_SRC bash
+make export-v1 \
+  SOURCE=docs/manual.org \
+  OUTPUT=build/manual.edn \
+  REPO_ROOT="$PWD" \
+  DIAGNOSTIC_POLICY=strict
+#+END_SRC
+
+以下交互命令保留 0.2 的裸 AST 行为，供旧 consumer 迁移使用：
 
 #+BEGIN_SRC elisp
 ;; 导出当前 buffer
@@ -42,9 +65,16 @@ M-x ox-edn-export-roam-directory
 测试：
 
 #+BEGIN_SRC bash
+make docs-doctor
 make test
 make byte-compile
+
+# 可选的完整 Majutsu corpus gate
+make test-majutsu MAJUTSU_ORG=/path/to/majutsu/docs/majutsu.org
 #+END_SRC
+
+默认使用 Emacs 自带的 Org，不再依赖个人目录。需要验证另一份 Org 时显式传入
+=ORG_LISP=/path/to/org/lisp=。
 
 生成静态站：
 
@@ -70,12 +100,48 @@ make build-site ROAM_DIR=/path/to/roam EDN_DIR=build/edn SITE_DIR=build/site URL
 #+BEGIN_SRC bash
 emacs --batch -Q \
   --eval "(add-to-list 'load-path \"/path/to/org/lisp\")" \
-  --eval "(add-to-list 'load-path \"/home/_WD_/Projects/ox-edn\")" \
+  --eval "(add-to-list 'load-path \"/path/to/ox-edn\")" \
   --eval "(require 'ox-edn)" \
-  --eval "(ox-edn-export-file \"input.org\" \"output.edn\")"
+  --eval "(ox-edn-export-file-v1 \"input.org\" \"output.edn\" \"/path/to/repo\" 'strict)"
 #+END_SRC
 
 * EDN 数据结构
+
+** Envelope v1（0.3 生产 contract）
+
+#+BEGIN_SRC clojure
+{:ox-edn/schema-version 1
+ :ox-edn/exporter
+ {:name "ox-edn"
+  :version "0.3.0"
+  :emacs-version "29.1"
+  :org-version "9.6.15"
+  :property-policy-version 1
+  :skipped-properties [...]}
+ :ox-edn/source
+ {:path "docs/manual.org"
+  :sha256 "...64 lowercase hex characters..."
+  :encoding "utf-8"}
+ :ox-edn/document {:type :org-data ...}
+ :ox-edn/diagnostics []}
+#+END_SRC
+
+顶层键和输出顺序固定；source path 是 repo-relative POSIX path。digest 对原始 UTF-8
+bytes 计算，CRLF 不会被偷偷改写。envelope 不含生成时间和机器绝对路径，因此同一输入、
+同一 Emacs/Org 版本的两次输出 byte-identical。consumer 的 machine schema 位于
+=schema/envelope-v1.edn=，canonical fixture 位于
+=test/fixtures/consumer-envelope-v1.edn=。
+
+strict 会在 property 读取异常、不可序列化值、未知 node type、source hash 不匹配，
+以及缺失/反转/越界/重叠 span 时失败且不替换已有输出。开发预览可用
+=DIAGNOSTIC_POLICY=warn=；error 会降为 structured warning，但该产物是不完整产物，
+不得用于发布。diagnostic 至少包含 =:severity=、=:code=、=:message=、
+=:source-span= 和 =:node-type=。
+
+** Legacy 裸 AST
+
+现有 =ox-edn-export-file=、=ox-edn-export-buffer= 与内部
+=ox-edn--document-to-edn= 继续输出 0.2 裸 AST；旧 consumer 无需立刻改动。
 
 #+BEGIN_SRC clojure
 {:type :org-data
@@ -217,6 +283,9 @@ CLJ/BB 下可以直接读 EDN 文件：
 #+END_EXAMPLE
 
 可以通过 =M-x customize-group RET ox-edn RET= 调整。
+Envelope exporter 会把实际列表和 =:property-policy-version 1= 写入 generator metadata；
+改变默认语义时必须提升该 policy version 并同步 schema、producer fixture、consumer
+fixture 与 migration note。
 
 * 当前不处理
 
@@ -225,7 +294,9 @@ CLJ/BB 下可以直接读 EDN 文件：
 
 * 参考
 
-- org-element API: =/home/_WD_/.config/emacs/.local/straight/repos/org/lisp/org-element-ast.el=
+- org-element API：随所选 Org 版本提供的 =org-element.el= / =org-element-ast.el=
+- 0.3 migration：=docs/migration-0.3.org=
+- Envelope decision：=docs/adr/0001-envelope-v1.org=
 - Logseq 的 org 解析: [[project:logseq/deps/graph-parser/]]
   - =mldoc.cljc= - 包装 JS mldoc 解析器
   - =extract.cljc= - 从 AST 提取 block/page
@@ -238,3 +309,8 @@ CLJ/BB 下可以直接读 EDN 文件：
 Logseq: org file → mldoc(JS) → JSON → CLJS
 ox-edn: org file → org-element(Emacs) → EDN → CLJS
 #+END_EXAMPLE
+
+* License 状态
+
+路线图目标是 =GPL-3.0-or-later=，但 repository owner 尚未授权法律文本。本 change
+刻意不新增 =LICENSE=；公开发布或 0.3 tag 仍是 external gate，本地实现与测试不受阻。

@@ -1,0 +1,95 @@
+#+title: Majutsu representative exporter fixture
+#+author: 0WD0
+#+options: broken-links:mark
+
+#+begin_comment
+Curated from the Majutsu user manual at the M0 baseline.  This keeps the real
+headline, prose, list, table, source-block, link, and inline-code shapes used by
+the five representative documentation targets without copying the full manual.
+#+end_comment
+
+* Getting Started
+:PROPERTIES:
+:CUSTOM_ID: getting-started
+:EXPORT_FILE_NAME: guide/getting-started
+:END:
+
+To begin using Majutsu, navigate to a directory within a Jujutsu repository and
+run ~M-x majutsu-log~ (or its alias ~majutsu~).
+
+Navigation is straightforward: use ~n~ and ~p~ to move between revisions, and
+~RET~ to visit the revision at point. Press ~?~ at any time to open the
+Dispatcher, which shows all available commands.
+
+* Inspecting
+:PROPERTIES:
+:CUSTOM_ID: inspecting
+:EXPORT_FILE_NAME: workflows/inspecting
+:END:
+
+** Log Buffer
+:PROPERTIES:
+:CUSTOM_ID: log-buffer
+:END:
+
+The log buffer is the heart of Majutsu. It displays the history graph using a
+custom template DSL that mirrors the =jj log= output but adds interactivity.
+
+- Key: l (majutsu-log-transient) :: Open the log options transient.
+- Key: -r :: Set a revset filter such as =all()=, =mine()=, or =A | B=.
+- Key: -n :: Limit the number of revisions shown.
+
+* Manipulating
+:PROPERTIES:
+:CUSTOM_ID: manipulating
+:EXPORT_FILE_NAME: workflows/manipulating
+:END:
+
+** Interactive Patching
+:PROPERTIES:
+:CUSTOM_ID: interactive-patching
+:END:
+
+Majutsu provides Magit-style partial hunk selection for Jujutsu operations.
+
+| Key | Command                           | Description                           |
+|-----+-----------------------------------+---------------------------------------|
+| ~H~ | majutsu-interactive-toggle-hunk   | Toggle selection of hunk at point     |
+| ~F~ | majutsu-interactive-toggle-file   | Toggle selection of all hunks in file |
+| ~R~ | majutsu-interactive-toggle-region | Toggle selection of active region     |
+
+* Git Integration
+:PROPERTIES:
+:CUSTOM_ID: git-integration
+:EXPORT_FILE_NAME: repository/git-integration
+:END:
+
+** Gerrit Upload
+:PROPERTIES:
+:CUSTOM_ID: gerrit-upload
+:END:
+
+- Key: u (majutsu-gerrit-upload-transient) :: Open the Gerrit upload transient.
+- Key: -r :: Upload specific revision(s).
+- Key: -n :: Preview without pushing (=--dry-run=).
+
+Reviewer prompts use Majutsu's native Gerrit REST client and Gerrit's
+=/accounts/= suggestion endpoint. See [[#template-dsl][Template DSL]] for the
+template forms used by log rendering.
+
+* Template DSL
+:PROPERTIES:
+:CUSTOM_ID: template-dsl
+:EXPORT_FILE_NAME: extend/template-dsl
+:END:
+
+The main entry point is =majutsu-tpl=, which compiles a vector-based DSL form
+into a jj template string.
+
+#+begin_src emacs-lisp
+;; Raw string (error-prone, hard to read)
+"if(self.root(), \"(root)\", self.commit_id().short())"
+
+;; DSL (validated, composable, readable)
+(majutsu-tpl [:if [:root] "(root)" [:commit_id :short]] 'Commit)
+#+end_src

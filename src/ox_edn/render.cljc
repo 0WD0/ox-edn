@@ -3,7 +3,8 @@
 
   The renderer is intentionally small and data-driven. Callers can
   override link resolution with {:resolve-link (fn [link-props] href)}."
-  (:require [clojure.string :as str]))
+  (:require [clojure.string :as str]
+            [ox-edn.envelope :as envelope]))
 
 (defn node-type [node]
   (:type node))
@@ -191,4 +192,4 @@
   "Render a root ox-edn AST map to a single Hiccup container."
   ([node] (render-document {} node))
   ([opts node]
-   (into [:div.ox-edn] (render-node opts node))))
+   (into [:div.ox-edn] (render-node opts (envelope/document node)))))

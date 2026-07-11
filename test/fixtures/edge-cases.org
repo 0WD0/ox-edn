@@ -1,0 +1,47 @@
+#+title: Edge-case envelope fixture
+#+options: broken-links:mark
+
+* Unicode and links
+:PROPERTIES:
+:CUSTOM_ID: unicode-and-links
+:END:
+
+多字节文字, decomposed café, and emoji 🧪.
+
+This paragraph defines <<inline-target>> and <<<radio target>>>.  It links to
+[[#tables][a custom ID]], [[inline-target]], [[radio target]], and
+[[https://example.invalid/path?q=a&b=c][an external URL]].[fn:edge]
+
+[[file:images/example.png][An image fixture]]
+
+** Source, list, and special block
+:PROPERTIES:
+:CUSTOM_ID: source-list-special
+:END:
+
+#+name: executable-looking-but-not-evaluated
+#+begin_src emacs-lisp :results value verbatim
+(message "ox-edn only parses this block")
+#+end_src
+
+- [X] parsed
+- [ ] exported
+- [-] validated
+
+#+begin_note
+Special blocks remain structured and keep *inline markup*.
+#+end_note
+
+** Tables
+:PROPERTIES:
+:CUSTOM_ID: tables
+:END:
+
+#+caption: Character offsets around Unicode
+| Kind | Value |
+|------+-------|
+| CJK  | 文档  |
+| Mark | é     |
+#+TBLFM: $2='(identity $2)
+
+[fn:edge] Footnotes preserve their definition and [[#unicode-and-links][backlink]].

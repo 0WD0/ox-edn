@@ -1,6 +1,7 @@
 (ns ox-edn.index
   "Build navigation indexes from ox-edn AST documents."
   (:require [clojure.string :as str]
+            [ox-edn.envelope :as envelope]
             #?(:clj [clojure.edn :as edn])))
 
 (defn node? [x]
@@ -72,8 +73,11 @@
        (str (or (:url-prefix opts) "/notes/") slug)))))
 
 (defn normalize-document [doc opts]
-  (let [ast (or (:ast doc) doc)
-        source (or (:source doc) (-> ast props :path))
+  (let [value (or (:ast doc) doc)
+        ast (envelope/document value)
+        source (or (:source doc)
+                   (envelope/source-path value)
+                   (-> ast props :path))
         ast (if source (assoc-in ast [:properties :path] source) ast)]
     {:ast ast
      :source source
@@ -258,6 +262,7 @@
      ([opts paths]
       (build-index opts
                    (map (fn [path]
-                          {:source path
-                           :ast (read-edn-file path)})
+                          (let [value (read-edn-file path)]
+                            {:source (or (envelope/source-path value) path)
+                             :ast value}))
                         paths)))))

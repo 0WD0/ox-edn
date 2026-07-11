@@ -1,0 +1,33 @@
+{:schema/id :ox-edn/envelope
+ :schema/version 1
+ :required-envelope-keys
+ [:ox-edn/schema-version
+  :ox-edn/exporter
+  :ox-edn/source
+  :ox-edn/document
+  :ox-edn/diagnostics]
+ :exporter/required
+ {:name :string
+  :version :string
+  :emacs-version :string
+  :org-version :string}
+ :source/required
+ {:path :repo-relative-posix-path
+  :sha256 :lowercase-sha256
+  :encoding "utf-8"}
+ :document/required {:type :org-data}
+ :diagnostic/required
+ {:severity #{:error :warning :info}
+  :code :keyword
+  :message :string
+  :source-span {:begin :non-negative-integer
+                :end :non-negative-integer}
+  :node-type :keyword}
+ :determinism
+ {:top-level-key-order
+  [:ox-edn/schema-version
+   :ox-edn/exporter
+   :ox-edn/source
+   :ox-edn/document
+   :ox-edn/diagnostics]
+  :forbidden-metadata [:generated-at :timestamp :absolute-source-path]}}

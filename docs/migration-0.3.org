@@ -1,0 +1,53 @@
+#+title: Migrating ox-edn consumers from 0.2 to 0.3
+
+* What changed
+
+0.3 introduces schema envelope v1 without removing the 0.2 bare AST API.  Production
+callers should move from:
+
+#+begin_src elisp
+(ox-edn-export-file org-file edn-file)
+#+end_src
+
+to:
+
+#+begin_src elisp
+(ox-edn-export-file-v1 org-file edn-file repository-root 'strict)
+#+end_src
+
+* Consumer change
+
+Read =:ox-edn/schema-version= first.  Version 1 consumers then read the old AST from
+=:ox-edn/document= and source identity from =:ox-edn/source=.  Reject unsupported
+versions.  Do not fall back to treating an unknown envelope as a bare AST.
+
+Clojure/ClojureScript code in this repository may use:
+
+#+begin_src clojure
+(require '[ox-edn.envelope :as envelope])
+(def value (clojure.edn/read-string input))
+(def ast (envelope/document value)) ; v1 validation + unwrap, or legacy pass-through
+#+end_src
+
+Copy =test/fixtures/consumer-envelope-v1.edn= into the downstream compatibility suite
+byte-for-byte.  Contract changes must update both copies in the same integration batch.
+
+* Diagnostics policy
+
+=strict= is the production default and returns non-zero for property evaluation,
+unserializable values, unknown nodes, hash mismatch, and invalid spans.  Output is
+atomically replaced only on success.  =warn= exists for local inspection; it is not a
+deployable profile.
+
+* Determinism and paths
+
+Pass the repository root explicitly in hermetic builds.  If omitted, ox-edn discovers
+the nearest =.jj= or =.git=.  The source must resolve inside that root.  Envelope
+output contains repo-relative POSIX paths and no generation time.  =ORG_LISP= is now
+optional; an empty value uses the Org bundled with the selected Emacs.
+
+* Release/legal gate
+
+The code reports version =0.3.0=, but no tag is created by this migration.  The planned
+=GPL-3.0-or-later= LICENSE still requires repository-owner authorization and is not
+added here.
