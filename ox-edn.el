@@ -59,6 +59,8 @@
     :secondary                      ; handled explicitly
     :deferred                       ; org-element implementation detail
     :cached
+    :fragile-cache                  ; org-element property cache, non-serializable
+    :robust-cache                   ; org-element property cache, non-serializable
     :org-element--cache-sync-key
     :mode
     :granularity
@@ -96,6 +98,36 @@ Adds a `:resolved' property to link nodes with the resolved target
 type, value, ID, and custom-id.  Requires `ox' (Org export
 framework)."
   :type 'boolean
+  :group 'ox-edn)
+
+(defcustom ox-edn-fontify-src-blocks t
+  "When non-nil, attach Emacs font-lock metadata to source blocks.
+
+The exporter asks Org for the effective major mode with
+`org-src-get-lang-mode', fontifies the block in a temporary buffer, and
+serializes only semantic face names and source offsets.  This intentionally
+respects the running Emacs configuration, including Doom/user language-mode
+mappings.  Theme colors, font objects, overlays, and other display state are
+deliberately not part of the envelope."
+  :type 'boolean
+  :group 'ox-edn)
+
+(defcustom ox-edn-embed-latex-previews t
+  "When non-nil, attach cached/generated SVG previews to LaTeX AST nodes.
+
+ox-edn delegates preview hashing, persistent caching, preamble construction,
+equation numbering, and image generation to Org's
+`org-latex-preview-cache-images'.  Cached previews are reused before any
+external LaTeX process is started.  Only SVG contents and portable geometry
+metadata are serialized; machine-local cache paths are never exported."
+  :type 'boolean
+  :group 'ox-edn)
+
+(defcustom ox-edn-latex-preview-process 'dvisvgm
+  "Org LaTeX preview process used for embedded preview metadata.
+
+The production Web renderer requires SVG, so the default is `dvisvgm'."
+  :type 'symbol
   :group 'ox-edn)
 
 (defcustom ox-edn-generated-header t
@@ -141,6 +173,28 @@ Bound around EDN generation when `ox-edn-resolve-links' is non-nil.")
 
 (defvar ox-edn--source-path nil
   "Repository-relative path used by the current envelope export.")
+
+(defmacro ox-edn--with-ephemeral-buffer (&rest body)
+  "Evaluate BODY in a build-only temporary buffer and destroy it silently.
+
+This differs from `with-temp-buffer' in one important way for ox-edn: exports
+may run inside a user's interactive Emacs daemon through `emacsclient'.  Doom
+and major modes can install kill queries, and parsing/font-lock setup may leave
+the buffer modified or attach a file name.  Cleanup therefore removes all
+save/query state before killing the scratch buffer, on both success and error
+paths."
+  (declare (indent 0) (debug t))
+  `(let ((buffer (generate-new-buffer " *ox-edn-temp*")))
+     (unwind-protect
+         (with-current-buffer buffer
+           ,@body)
+       (when (buffer-live-p buffer)
+         (with-current-buffer buffer
+           (setq-local kill-buffer-query-functions nil)
+           (setq buffer-offer-save nil
+                 buffer-file-name nil)
+           (set-buffer-modified-p nil))
+         (kill-buffer buffer)))))
 
 
 ;;; Diagnostics
@@ -280,7 +334,8 @@ Strings are also Org nodes, but this predicate is intended for lists."
 (defun ox-edn--skip-property-p (prop node &optional secondary)
   "Return non-nil when PROP from NODE should not be exported.
 SECONDARY, when supplied, is NODE's already-resolved secondary list."
-  (or (memq prop ox-edn-skip-properties)
+  (or (memq prop '(:fragile-cache :robust-cache))
+      (memq prop ox-edn-skip-properties)
       (and (not ox-edn-include-position-properties)
            (memq prop ox-edn--position-properties))
       (and (memq prop secondary)
@@ -362,6 +417,163 @@ etc., or nil if resolution fails or is unavailable."
       (org-link-broken nil)
       (error nil))))
 
+(defun ox-edn--semantic-face-symbols (value)
+  "Return semantic face symbols contained in face VALUE.
+
+Anonymous face attribute plists are intentionally ignored except for any
+named faces they inherit.  This keeps theme-specific colors out of the
+content envelope."
+  (let (faces)
+    (cl-labels ((collect (item)
+                  (cond
+                   ((and (symbolp item) item
+                         (not (keywordp item))
+                         (facep item))
+                    (push item faces))
+                   ((consp item)
+                    (mapc #'collect item)))))
+      (collect value))
+    (delete-dups (nreverse faces))))
+
+(defun ox-edn--font-lock-faces-at (position)
+  "Return semantic face names applying at POSITION in the current buffer."
+  (delete-dups
+   (mapcar #'symbol-name
+           (append
+            (ox-edn--semantic-face-symbols
+             (get-text-property position 'face))
+            (ox-edn--semantic-face-symbols
+             (get-text-property position 'font-lock-face))))))
+
+(defun ox-edn--font-lock-runs ()
+  "Return non-empty semantic font-lock runs for the current buffer.
+
+Offsets are zero-based, half-open character offsets into the source block
+text.  Runs never overlap; unstyled gaps are omitted."
+  (let ((position (point-min))
+        (limit (point-max))
+        runs)
+    (while (< position limit)
+      (let* ((face-next (or (next-single-property-change
+                             position 'face nil limit)
+                            limit))
+             (font-lock-next (or (next-single-property-change
+                                  position 'font-lock-face nil limit)
+                                 limit))
+             (next (min face-next font-lock-next))
+             (faces (ox-edn--font-lock-faces-at position)))
+        (when faces
+          (push (list (cons :start (1- position))
+                      (cons :end (1- next))
+                      (cons :faces (vconcat faces)))
+                runs))
+        (setq position next)))
+    (vconcat (nreverse runs))))
+
+(defun ox-edn--fontify-src-block (node)
+  "Return semantic Emacs font-lock metadata for source block NODE.
+
+The effective major mode comes from Org itself, so a running configured
+Emacs can contribute mappings installed by Doom or the user's config.
+Major-mode hooks are suppressed while fontifying build-only temporary
+buffers, avoiding side effects such as starting LSP clients."
+  (let* ((language (ox-edn--safe-property :language node))
+         (source (or (ox-edn--safe-property :value node) "")))
+    (when (and ox-edn-fontify-src-blocks
+               (stringp language)
+               (not (string-empty-p language)))
+      (condition-case err
+          (progn
+            (require 'org-src)
+            (let ((mode (and (fboundp 'org-src-get-lang-mode)
+                             (org-src-get-lang-mode language))))
+              (if (not (and (symbolp mode) (fboundp mode)))
+                  nil
+                (ox-edn--with-ephemeral-buffer
+                  (insert source)
+                  ;; Build-only temporary buffers must not start LSP clients or
+                  ;; run other user hooks. The major mode itself still installs
+                  ;; its syntax/font-lock setup.
+                  (cl-letf (((symbol-function 'run-mode-hooks)
+                             (lambda (&rest _hooks) nil)))
+                    (funcall mode))
+                  (font-lock-ensure (point-min) (point-max))
+                  (list (cons :provider :emacs-font-lock)
+                        (cons :mode (symbol-name mode))
+                        (cons :runs (ox-edn--font-lock-runs)))))))
+        (error
+         (ox-edn--report-diagnostic
+          :warning :ox-edn/src-font-lock-error
+          (format "Emacs font-lock failed for Org language %s: %s"
+                  language (error-message-string err))
+          node)
+         nil)))))
+
+(defun ox-edn--read-svg-preview (path)
+  "Read dvisvgm preview at PATH and return portable SVG metadata."
+  (when (and (stringp path)
+             (file-readable-p path)
+             (string-equal (downcase (or (file-name-extension path) "")) "svg"))
+    (with-temp-buffer
+      (insert-file-contents path)
+      (let* ((svg (buffer-string))
+             (bytes (encode-coding-string svg 'utf-8-unix)))
+        (list (cons :provider :org-latex-preview)
+              (cons :process ox-edn-latex-preview-process)
+              (cons :format :svg)
+              (cons :sha256 (secure-hash 'sha256 bytes))
+              (cons :svg svg))))))
+
+(defun ox-edn--latex-preview-metadata (path-info)
+  "Convert Org LaTeX preview PATH-INFO into portable Envelope metadata."
+  (when-let* ((path (car-safe path-info))
+              (preview (ox-edn--read-svg-preview path)))
+    (let ((info (cdr path-info)))
+      (append preview
+              (delq nil
+                    (list (when (numberp (plist-get info :width))
+                            (cons :width (plist-get info :width)))
+                          (when (numberp (plist-get info :height))
+                            (cons :height (plist-get info :height)))
+                          (when (numberp (plist-get info :depth))
+                            (cons :depth (plist-get info :depth)))))))))
+
+(defun ox-edn--attach-latex-previews (tree)
+  "Attach cache-first Org SVG preview metadata to LaTeX nodes in TREE."
+  (when ox-edn-embed-latex-previews
+    ;; Preview enrichment is optional metadata.  A malformed synthetic AST must
+    ;; still reach ox-edn's normal strict diagnostics instead of failing while
+    ;; merely searching for LaTeX nodes.
+    (let ((elements (condition-case nil
+                        (org-element-map tree '(latex-fragment latex-environment)
+                          #'identity)
+                      (error nil))))
+      (when elements
+        (condition-case err
+            (progn
+              (require 'org-latex-preview)
+              (let ((previews
+                     (org-latex-preview-cache-images
+                      tree nil :processing-type ox-edn-latex-preview-process)))
+                (dolist (element elements)
+                  (if-let* ((metadata
+                             (ox-edn--latex-preview-metadata
+                              (gethash element previews))))
+                      (org-element-put-property
+                       element :ox-edn/latex-preview metadata)
+                    (ox-edn--report-diagnostic
+                     :warning :ox-edn/latex-preview-missing
+                     "Org did not produce an SVG preview for this LaTeX node"
+                     element)))))
+          (error
+           (dolist (element elements)
+             (ox-edn--report-diagnostic
+              :warning :ox-edn/latex-preview-error
+              (format "Org LaTeX SVG preview failed: %s"
+                      (error-message-string err))
+              element)))))))
+  tree)
+
 (defun ox-edn--get-properties (node)
   "Extract serializable properties from NODE.
 Return an alist of (PROPERTY . VALUE) pairs."
@@ -404,7 +616,12 @@ Return an alist of (PROPERTY . VALUE) pairs."
               (ox-edn--report-diagnostic
                :warning :ox-edn/unresolved-link
                (format "Link target was not resolved for type %s" link-type)
-               node))))))
+               node)))))
+      (when (and ox-edn-fontify-src-blocks
+                 (org-element-type-p node 'src-block))
+        (let ((font-lock (ox-edn--fontify-src-block node)))
+          (when font-lock
+            (push (cons :ox-edn/font-lock font-lock) props)))))
     (setq props (nreverse props))
     (if ox-edn--diagnostics-enabled
         (sort props (lambda (left right)
@@ -818,6 +1035,7 @@ validated against those bytes.  DIAGNOSTIC-POLICY is `strict' or `warn'."
        "Declared source SHA-256 does not match the parsed source bytes"
        tree))
     (ox-edn--validate-node-spans tree)
+    (ox-edn--attach-latex-previews tree)
     (setq document-edn (ox-edn--node-to-edn tree 1)
           diagnostics (ox-edn--sorted-diagnostics))
     (when (and (eq diagnostic-policy 'strict)
@@ -866,7 +1084,7 @@ DIAGNOSTIC-POLICY defaults to `ox-edn-diagnostic-policy'.  An optional
 SOURCE-SHA256 is useful to verify an externally supplied digest."
   (setq source-path (ox-edn--assert-repo-relative-path source-path))
   (let ((source-bytes (encode-coding-string org-source 'utf-8-unix)))
-    (with-temp-buffer
+    (ox-edn--with-ephemeral-buffer
       (insert org-source)
       (setq buffer-file-name source-path
             buffer-file-coding-system 'utf-8-unix)
@@ -912,7 +1130,7 @@ only after export and validation succeed."
          (source-sha256 (nth 2 source-data))
          (diagnostic-policy (or diagnostic-policy ox-edn-diagnostic-policy))
          envelope)
-    (with-temp-buffer
+    (ox-edn--with-ephemeral-buffer
       (insert source-text)
       (setq buffer-file-name org-file
             buffer-file-coding-system 'utf-8-unix)

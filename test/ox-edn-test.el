@@ -83,6 +83,83 @@
     (should-not (string-match-p (regexp-quote ox-edn-test--root) first))
     (should-not (string-match-p "Generated:" first))))
 
+(ert-deftest ox-edn-ephemeral-buffer-kills-without-user-queries ()
+  (let (query-ran scratch)
+    (should
+     (eq 'ok
+         (ox-edn--with-ephemeral-buffer
+           (setq scratch (current-buffer))
+           (setq buffer-file-name "/tmp/ox-edn-ephemeral.org")
+           (setq-local kill-buffer-query-functions
+                       (list (lambda ()
+                               (setq query-ran t)
+                               nil)))
+           (set-buffer-modified-p t)
+           'ok)))
+    (should-not query-ran)
+    (should-not (buffer-live-p scratch))))
+
+(ert-deftest ox-edn-latex-preview-metadata-never-exports-cache-path ()
+  (let ((svg-file (make-temp-file "ox-edn-latex-" nil ".svg")))
+    (unwind-protect
+        (progn
+          (with-temp-file svg-file
+            (insert "<svg xmlns='http://www.w3.org/2000/svg'><g fill='currentColor'/></svg>"))
+          (let ((metadata
+                 (ox-edn--latex-preview-metadata
+                  (cons svg-file '(:image-type svg :width 1.5 :height 0.8 :depth 0.1)))))
+            (should (equal :org-latex-preview (alist-get :provider metadata)))
+            (should (equal :svg (alist-get :format metadata)))
+            (should (equal 1.5 (alist-get :width metadata)))
+            (should (string-match-p "currentColor" (alist-get :svg metadata)))
+            (should-not (string-match-p (regexp-quote svg-file) (prin1-to-string metadata)))
+            (should (string-match-p "\\`[0-9a-f]\\{64\\}\\'"
+                                    (alist-get :sha256 metadata)))))
+      (delete-file svg-file))))
+
+(ert-deftest ox-edn-attaches-org-latex-preview-to-latex-node ()
+  (let ((svg-file (make-temp-file "ox-edn-latex-" nil ".svg")))
+    (unwind-protect
+        (progn
+          (with-temp-file svg-file
+            (insert "<svg xmlns='http://www.w3.org/2000/svg'><path d='m0 0'/></svg>"))
+          (with-temp-buffer
+            (insert "Inline $x^2$.\n")
+            (org-mode)
+            (let* ((tree (org-element-parse-buffer))
+                   (latex (org-element-map tree 'latex-fragment #'identity nil t)))
+              (let ((real-require (symbol-function 'require)))
+                (cl-letf (((symbol-function 'require)
+                           (lambda (feature &rest args)
+                             (if (eq feature 'org-latex-preview)
+                                 t
+                               (apply real-require feature args))))
+                          ((symbol-function 'org-latex-preview-cache-images)
+                           (lambda (&rest _)
+                           (let ((table (make-hash-table :test #'eq)))
+                             (puthash latex
+                                      (cons svg-file '(:image-type svg :width 1.0
+                                                       :height 0.8 :depth 0.1))
+                                      table)
+                             table))))
+                  (ox-edn--attach-latex-previews tree)))
+              (let ((preview (org-element-property :ox-edn/latex-preview latex)))
+                (should (equal :svg (alist-get :format preview)))
+                (should (string-match-p "<svg" (alist-get :svg preview)))))))
+      (delete-file svg-file))))
+
+(ert-deftest ox-edn-fontifies-src-blocks-with-org-effective-major-mode ()
+  (let* ((ox-edn-fontify-src-blocks t)
+         (edn (ox-edn-export-string-v1
+               "#+begin_src emacs-lisp\n(defun demo (value) \"doc\" value)\n#+end_src\n"
+               "docs/font-lock.org" 'strict)))
+    (should (string-match-p ":ox-edn/font-lock" edn))
+    (should (string-match-p ":provider :emacs-font-lock" edn))
+    (should (string-match-p ":mode \"emacs-lisp-mode\"" edn))
+    (should (string-match-p "font-lock-keyword-face" edn))
+    ;; Theme colors and face attribute plists are deliberately not serialized.
+    (should-not (string-match-p ":foreground" edn))))
+
 (ert-deftest ox-edn-envelope-v1-keeps-canonical-top-level-key-order ()
   (let* ((edn (ox-edn-export-string-v1 "Text\n" "docs/order.org" 'strict))
          (keys '(":ox-edn/schema-version"

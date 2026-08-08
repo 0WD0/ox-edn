@@ -30,4 +30,7 @@
    :ox-edn/source
    :ox-edn/document
    :ox-edn/diagnostics]
-  :forbidden-metadata [:generated-at :timestamp :absolute-source-path]}}
+  :forbidden-metadata [:generated-at :timestamp :absolute-source-path]
+  :environment-inputs
+  [:emacs-version :org-version :org-configuration
+   :major-mode-mappings :major-mode-implementations]}}

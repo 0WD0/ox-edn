@@ -35,8 +35,9 @@
 (defn- text-content [node]
   (apply str (map #(if (string? %) % (or (-> % props :value) "")) (children node))))
 
-(defn- compact [xs]
-  (remove nil? xs))
+(defn- node-value [node]
+  (let [p (props node)]
+    (or (:value p) (:raw-value p) (text-content node) "")))
 
 (defn- value-name [value]
   (cond
@@ -82,14 +83,36 @@
     (or rendered
         [(or (:raw-link (props node)) (:path (props node)) "")])))
 
+(defn- prepend-inline-marker [contents marker]
+  (if-not marker
+    contents
+    (if-let [first-node (first contents)]
+      (if (and (vector? first-node) (= :p (first first-node)))
+        (let [attrs? (map? (second first-node))
+              prefix (if attrs?
+                       [(first first-node) (second first-node) marker]
+                       [(first first-node) marker])
+              body (if attrs? (drop 2 first-node) (rest first-node))]
+          (into [(into prefix body)] (rest contents)))
+        (into [marker] contents))
+      [marker])))
+
 (defn- render-list-item [opts node]
   (let [checkbox (:checkbox (props node))
         checkbox-node (case (value-name checkbox)
                         "on" [:input {:type "checkbox" :checked true :disabled true}]
                         "off" [:input {:type "checkbox" :disabled true}]
-                        "trans" [:input {:type "checkbox" :data-indeterminate true :disabled true}]
-                        nil)]
-    [(hiccup :li (compact (cons checkbox-node (render-children opts node))))]))
+                        "trans" [:input {:type "checkbox"
+                                         :class "org-checkbox-mixed"
+                                         :data-indeterminate true
+                                         :aria-checked "mixed"
+                                         :disabled true}]
+                        nil)
+        contents (prepend-inline-marker (render-children opts node) checkbox-node)]
+    (if-let [tag (:tag (props node))]
+      [(hiccup :dt (render-node opts tag))
+       (hiccup :dd contents)]
+      [(hiccup :li contents)])))
 
 (defn- list-tag [node]
   (case (value-name (:type (props node)))

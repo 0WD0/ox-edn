@@ -17,6 +17,20 @@
              [:p "Hello " [:strong "world"]]]]
            (render/render-document doc)))))
 
+(deftest renders-checkbox-as-part-of-the-item-first-paragraph
+  (let [doc {:type :plain-list
+             :properties {:type :unordered}
+             :contents [{:type :item
+                         :properties {:checkbox :on}
+                         :contents [{:type :paragraph
+                                     :contents ["same line"]}]}]}]
+    (is (= [:div.ox-edn
+            [:ul
+             [:li
+              [:p [:input {:type "checkbox" :checked true :disabled true}]
+               "same line"]]]]
+           (render/render-document doc)))))
+
 (deftest uses-resolved-link-targets
   (let [link {:type :link
               :properties {:type "fuzzy"
